@@ -20,12 +20,11 @@ export async function* streamDialogue(
     yield* openaiStream(config, args);
   } catch (err) {
     if (args.signal.aborted) return;
+    // Upstream errors can quote keys or account details: log, do not relay.
+    console.error("LLM request failed:", err);
     yield {
       type: "error",
-      error:
-        err instanceof Error
-          ? `LLM failed: ${err.message}. Falling back is handled by client retry to demo if desired.`
-          : "LLM failed",
+      error: "LLM request failed. See the server log for details.",
       epoch: args.epoch,
     };
   }
@@ -52,6 +51,10 @@ async function* openaiStream(
       .map((m) => ({ role: m.role, content: m.content })),
   ];
 
+  const signal = AbortSignal.any([
+    args.signal,
+    AbortSignal.timeout(config.requestTimeoutMs),
+  ]);
   const res = await fetch(`${config.openaiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -63,8 +66,11 @@ async function* openaiStream(
       stream: true,
       messages,
       temperature: 0.6,
+      ...(config.maxOutputTokens > 0
+        ? { max_tokens: config.maxOutputTokens }
+        : {}),
     }),
-    signal: args.signal,
+    signal,
   });
 
   if (!res.ok || !res.body) {

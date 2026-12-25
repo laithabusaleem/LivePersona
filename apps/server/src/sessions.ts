@@ -7,8 +7,15 @@ export type SessionEntry = {
   messages: Array<{ role: string; content: string; createdAt: number }>;
 };
 
+const SESSION_ID = /^sess_[A-Za-z0-9-]{1,64}$/;
+
 export class SessionStore {
   private dir: string;
+
+  /** Ids come from URLs, where %2F decodes to a path separator. */
+  private file(id: string): string | null {
+    return SESSION_ID.test(id) ? path.join(this.dir, `${id}.json`) : null;
+  }
 
   constructor(baseDir: string) {
     this.dir = path.join(baseDir, "sessions");
@@ -24,22 +31,20 @@ export class SessionStore {
   }
 
   get(id: string): SessionEntry | null {
-    const file = path.join(this.dir, `${id}.json`);
-    if (!fs.existsSync(file)) return null;
+    const file = this.file(id);
+    if (!file || !fs.existsSync(file)) return null;
     return JSON.parse(fs.readFileSync(file, "utf8"));
   }
 
   save(entry: SessionEntry): void {
-    fs.writeFileSync(
-      path.join(this.dir, `${entry.id}.json`),
-      JSON.stringify(entry, null, 2),
-      "utf8",
-    );
+    const file = this.file(entry.id);
+    if (!file) throw new Error("Invalid session id");
+    fs.writeFileSync(file, JSON.stringify(entry, null, 2), "utf8");
   }
 
   delete(id: string): boolean {
-    const file = path.join(this.dir, `${id}.json`);
-    if (!fs.existsSync(file)) return false;
+    const file = this.file(id);
+    if (!file || !fs.existsSync(file)) return false;
     fs.unlinkSync(file);
     return true;
   }
